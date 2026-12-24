@@ -53,32 +53,25 @@ enum class TOKEN_TYPE {
   UNKNOWN
 };
 
+struct SourceLocation {
+  int line = 1;
+  int column = 1;
+};
+
 struct Token {
   std::string lexeme;
   TOKEN_TYPE type;
+  SourceLocation loc{};
 };
 
 class Lexer {
 private:
   std::istream &input;
-  char currentChar;
+  int currentChar;
+  int line = 1;
+  int column = 0;
 
-  const std::unordered_map<std::string, TOKEN_TYPE> keywords = {
-      {"int", TOKEN_TYPE::DATATYPE_INT},
-      {"float", TOKEN_TYPE::DATATYPE_FLOAT},
-      {"string", TOKEN_TYPE::DATATYPE_STRING},
-      {"function", TOKEN_TYPE::FUNCTION},
-      {"void", TOKEN_TYPE::DATATYPE_VOID},
-      {"return", TOKEN_TYPE::RETURN},
-      {"if", TOKEN_TYPE::IF},
-      {"else", TOKEN_TYPE::ELSE},
-      {"while", TOKEN_TYPE::WHILE},
-      {"continue", TOKEN_TYPE::CONTINUE},
-      {"break", TOKEN_TYPE::BREAK},
-      {"sizeof", TOKEN_TYPE::SIZEOF},
-      {"go", TOKEN_TYPE::GO},
-      {"WaitGrp", TOKEN_TYPE::DATATYPE_WAITGROUP}};
-
+  bool isEOF();
   void advance();
   void skipWhitespace();
 
