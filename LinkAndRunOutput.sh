@@ -9,7 +9,7 @@ IR_FILE="$BUILD_DIR/output.ll"
 RUNTIME_LIB="$BUILD_DIR/libruntime.a"
 PROGRAM="$BUILD_DIR/program"
 
-cmake --build "$BUILD_DIR"
+cmake --build "$BUILD_DIR" --parallel
 
 "$BUILD_DIR/compiler" "$INPUT_FILE" "$IR_FILE"
 

@@ -23,7 +23,7 @@ llvm_map_components_to_libnames(LLVM_LIBS
     support
     passes
 )
-target_link_libraries(compiler ${LLVM_LIBS})
+target_link_libraries(compiler ${LLVM_LIBS} -fuse-ld=lld)
 
 file(GLOB_RECURSE RUNTIME_SOURCES CONFIGURE_DEPENDS
     "runtime/src/*.cpp"
