@@ -1,6 +1,7 @@
 #include <Parser.hpp>
 
 std::unique_ptr<Statement> Parser::parseGoStatement() {
+  auto loc = currentToken.loc;
   advance();
   std::string func = currentToken.lexeme;
   expect(TOKEN_TYPE::IDENTIFIER, "after go we need function identifier");
@@ -24,5 +25,5 @@ std::unique_ptr<Statement> Parser::parseGoStatement() {
 
   advance();
   expect(TOKEN_TYPE::SEMICOLON, "after func call in go we need ;");
-  return std::make_unique<GoStmt>(func, std::move(args));
+  return makeNode<GoStmt>(loc, func, std::move(args));
 }

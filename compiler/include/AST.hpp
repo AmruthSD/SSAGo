@@ -6,6 +6,7 @@
 #include <llvm/IR/Value.h>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 class SemanticAnalyser;
@@ -14,7 +15,15 @@ class IRGenerator;
 class ASTNode {
 public:
   virtual ~ASTNode() = default;
+  SourceLocation loc{};
 };
+
+template <typename T, typename... Args>
+std::unique_ptr<T> makeNode(SourceLocation loc, Args &&...args) {
+  auto node = std::make_unique<T>(std::forward<Args>(args)...);
+  node->loc = loc;
+  return node;
+}
 
 class Statement;
 class Expr;

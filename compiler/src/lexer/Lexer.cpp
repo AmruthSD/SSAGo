@@ -37,6 +37,7 @@ bool isAlnum(int c) {
 bool isDigit(int c) {
   return c != kEOF && std::isdigit(static_cast<unsigned char>(c));
 }
+} // namespace
 
 Lexer::Lexer(std::istream &in) : input(in), currentChar(0) { advance(); }
 
@@ -262,5 +263,3 @@ Token Lexer::nextToken() {
   advance();
   return {std::string(1, unknownChar), TOKEN_TYPE::UNKNOWN, startLoc};
 }
-
-} // namespace

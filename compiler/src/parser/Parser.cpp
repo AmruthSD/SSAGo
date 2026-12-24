@@ -35,7 +35,7 @@ Type *Parser::parseType() {
 }
 
 std::unique_ptr<Program> Parser::parseProgram() {
-  auto program = std::make_unique<Program>();
+  auto program = makeNode<Program>(currentToken.loc);
 
   while (currentToken.type != TOKEN_TYPE::END_OF_FILE) {
     program->statements.push_back(parseStatement());
@@ -70,7 +70,7 @@ std::unique_ptr<Statement> Parser::parseStatement() {
 }
 
 std::unique_ptr<Statement> Parser::parseDeclarationStatement() {
-
+  auto loc = currentToken.loc;
   Type *type = parseType();
 
   std::string varName = currentToken.lexeme;
@@ -83,6 +83,5 @@ std::unique_ptr<Statement> Parser::parseDeclarationStatement() {
 
   expect(TOKEN_TYPE::SEMICOLON, "Expected ';' after declaration");
 
-  return std::make_unique<DeclarationStmt>(varName, type,
-                                           std::move(initializer));
+  return makeNode<DeclarationStmt>(loc, varName, type, std::move(initializer));
 }

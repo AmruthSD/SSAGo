@@ -3,6 +3,7 @@
 #include <iostream>
 
 std::unique_ptr<Statement> Parser::parseFunctionStatement() {
+  auto loc = currentToken.loc;
   advance();
 
   std::string functionName = currentToken.lexeme;
@@ -38,11 +39,12 @@ std::unique_ptr<Statement> Parser::parseFunctionStatement() {
 
   std::unique_ptr<BlockStmt> body = parseBlockStatement();
 
-  return std::make_unique<FunctionStmt>(functionName, returnType,
-                                        std::move(body), std::move(params));
+  return makeNode<FunctionStmt>(loc, functionName, returnType, std::move(body),
+                                std::move(params));
 }
 
 std::unique_ptr<BlockStmt> Parser::parseBlockStatement() {
+  auto loc = currentToken.loc;
   expect(TOKEN_TYPE::LCURLY, "Expected { for the body of the function");
 
   std::vector<std::unique_ptr<Statement>> body;
@@ -54,12 +56,13 @@ std::unique_ptr<BlockStmt> Parser::parseBlockStatement() {
 
   expect(TOKEN_TYPE::RCURLY, "Expected } for the body of the function");
 
-  return std::make_unique<BlockStmt>(std::move(body));
+  return makeNode<BlockStmt>(loc, std::move(body));
 }
 
 std::unique_ptr<Statement> Parser::parseReturnStatement() {
+  auto loc = currentToken.loc;
   advance();
   auto expr = parseExpression();
   expect(TOKEN_TYPE::SEMICOLON, "Expected semicolon at end of return");
-  return std::make_unique<ReturnStmt>(std::move(expr));
+  return makeNode<ReturnStmt>(loc, std::move(expr));
 }

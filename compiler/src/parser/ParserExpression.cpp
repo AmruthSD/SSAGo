@@ -1,12 +1,13 @@
 #include <Parser.hpp>
 
 std::unique_ptr<Statement> Parser::parseExpressionStatement() {
+  auto loc = currentToken.loc;
   auto expr = parseExpression();
 
   if (currentToken.type == TOKEN_TYPE ::SEMICOLON)
     advance();
 
-  return std::make_unique<ExpressionStmt>(std::move(expr));
+  return makeNode<ExpressionStmt>(loc, std::move(expr));
 }
 
 int getPrecedence(TOKEN_TYPE type) {
@@ -44,13 +45,13 @@ int getPrecedence(TOKEN_TYPE type) {
 }
 
 std::unique_ptr<Expr> Parser::parseExpression(int precedence) {
-
+  auto loc = currentToken.loc;
   std::unique_ptr<Expr> left;
 
   switch (currentToken.type) {
 
   case TOKEN_TYPE::IDENTIFIER: {
-    left = std::make_unique<VariableExpr>(currentToken.lexeme);
+    left = makeNode<VariableExpr>(loc, currentToken.lexeme);
     advance();
     break;
   }
@@ -58,8 +59,8 @@ std::unique_ptr<Expr> Parser::parseExpression(int precedence) {
   case TOKEN_TYPE::INTEGER_LITERAL:
   case TOKEN_TYPE::STRING_LITERAL:
   case TOKEN_TYPE::FLOAT_LITERAL: {
-    left = std::make_unique<LiteralExpr>(
-        currentToken.lexeme,
+    left = makeNode<LiteralExpr>(
+        loc, currentToken.lexeme,
         new Type{dataTypeFromToken.at(currentToken.type), nullptr});
     advance();
     break;
@@ -81,7 +82,7 @@ std::unique_ptr<Expr> Parser::parseExpression(int precedence) {
 
     auto operand = parseExpression(Precedence::PRODUCT);
 
-    left = std::make_unique<UnaryExpr>(op, std::move(operand));
+    left = makeNode<UnaryExpr>(loc, op, std::move(operand));
     break;
   }
 
@@ -91,7 +92,7 @@ std::unique_ptr<Expr> Parser::parseExpression(int precedence) {
     Type *type = parseType();
     expect(TOKEN_TYPE::RPAREN, ") after type in sizeof");
 
-    left = std::make_unique<SizeofExpr>(type);
+    left = makeNode<SizeofExpr>(loc, type);
     break;
   }
 
@@ -129,13 +130,15 @@ std::unique_ptr<Expr> Parser::parseExpression(int precedence) {
 
       advance();
 
-      left = std::make_unique<CallExpr>(std::move(left), std::move(args));
+      SourceLocation callLoc = left->loc;
+      left = makeNode<CallExpr>(loc, std::move(left), std::move(args));
       continue;
     }
     int tokenPrecedence = getPrecedence(currentToken.type);
     if (precedence >= tokenPrecedence)
       break;
 
+    SourceLocation opLoc = currentToken.loc;
     TOKEN_TYPE op = currentToken.type;
     advance();
 
@@ -145,7 +148,7 @@ std::unique_ptr<Expr> Parser::parseExpression(int precedence) {
 
     auto right = parseExpression(nextPrecedence);
 
-    left = std::make_unique<BinaryExpr>(op, std::move(left), std::move(right));
+    left = makeNode<BinaryExpr>(opLoc, op, std::move(left), std::move(right));
   }
 
   return left;
