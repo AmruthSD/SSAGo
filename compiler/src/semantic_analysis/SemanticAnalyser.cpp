@@ -31,6 +31,22 @@ void SemanticAnalyser::analyseAST() { analyseProgram(ast.get()); }
 void SemanticAnalyser::analyseProgram(Program *program) {
   registerBuiltins();
   enterScope();
+
+  for (auto &stmt : program->statements) {
+    if (FunctionStmt *func = dynamic_cast<FunctionStmt *>(stmt.get())) {
+      if (functionSymbolTable.count(func->identifier) != 0) {
+        semanticError(func->loc, "Function already exists " + func->identifier);
+      }
+      std::vector<Type *> argTypes;
+      argTypes.reserve(func->arguments.size());
+      for (const auto &[_, type] : func->arguments) {
+        argTypes.push_back(type);
+      }
+      functionSymbolTable[func->identifier] = {func->dataType,
+                                               std::move(argTypes)};
+    }
+  }
+
   for (auto &stmt : program->statements) {
     stmt.get()->analyse(*this);
   }

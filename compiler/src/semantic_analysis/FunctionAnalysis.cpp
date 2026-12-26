@@ -2,15 +2,11 @@
 #include <SemanticAnalyser.hpp>
 
 void SemanticAnalyser::analyseFunctionStmt(FunctionStmt *func) {
+  if (current_function_type != nullptr)
+    semanticError(func->loc, "Error as the func isnt in global");
+
   if (lookUpVariable(func->identifier) != nullptr)
     semanticError(func->loc, "function identifier is used " + func->identifier);
-
-  std::vector<Type *> argumentTypes;
-  for (auto [u, v] : func->arguments) {
-    argumentTypes.push_back(v);
-  }
-
-  functionSymbolTable[func->identifier] = {func->dataType, argumentTypes};
 
   current_function_type = func->dataType;
   enterScope();
