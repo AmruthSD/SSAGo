@@ -59,7 +59,7 @@ void Lexer::skipWhitespace() {
       advance();
     }
 
-    if (currentChar == '/' & input.peek() == '/') {
+    if (currentChar == '/' && input.peek() == '/') {
       while (!isEOF() && currentChar != '\n') {
         advance();
       }

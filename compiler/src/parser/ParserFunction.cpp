@@ -19,7 +19,8 @@ std::unique_ptr<Statement> Parser::parseFunctionStatement() {
 
     TOKEN_TYPE tokenType = currentToken.type;
     if (dataTypeFromToken.find(tokenType) == dataTypeFromToken.end())
-      throw std::runtime_error("Data Type of Parameter not present");
+      throw std::runtime_error("Data Type of Parameter not present at " +
+                               std::to_string(loc.line));
 
     Type *type = parseType();
 

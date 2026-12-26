@@ -24,6 +24,7 @@ class Parser {
 private:
   Lexer &lexer;
   Token currentToken;
+  void parseError(const std::string &message) const;
 
   const std::map<TOKEN_TYPE, DATA_TYPE> dataTypeFromToken = {
       {TOKEN_TYPE::DATATYPE_VOID, DATA_TYPE::DATATYPE_VOID},

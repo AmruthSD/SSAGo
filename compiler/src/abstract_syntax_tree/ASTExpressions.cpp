@@ -82,7 +82,7 @@ custom_ir::Value *UnaryExpr::codegenLValue(custom_ir::IRGenerator &irGen) {
 
 bool UnaryExpr::isLValue() { return op == TOKEN_TYPE::ASTERISK; }
 
-SizeofExpr::SizeofExpr(Type *type) { dataType = type; }
+SizeofExpr::SizeofExpr(Type *type) : targetType(type) {}
 
 Type *SizeofExpr::analyse(SemanticAnalyser &analyser) {
   return dataType = analyser.analyseSizeofExpr(this);

@@ -13,9 +13,19 @@ bool Parser::match(TOKEN_TYPE type) {
   return false;
 }
 
+void Parser::parseError(const std::string &message) const {
+  std::string got = (currentToken.type == TOKEN_TYPE::END_OF_FILE)
+                        ? "<EOF>"
+                        : ("'" + currentToken.lexeme + "'");
+  throw std::runtime_error("Parse error at " +
+                           std::to_string(currentToken.loc.line) + ":" +
+                           std::to_string(currentToken.loc.column) + ": " +
+                           message + "(got " + got + ")");
+}
+
 void Parser::expect(TOKEN_TYPE type, const std::string &message) {
   if (currentToken.type != type) {
-    throw std::runtime_error("Parse error: " + message);
+    parseError(message);
   }
   advance();
 }

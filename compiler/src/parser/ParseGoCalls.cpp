@@ -20,10 +20,7 @@ std::unique_ptr<Statement> Parser::parseGoStatement() {
     }
   }
 
-  if (currentToken.type != TOKEN_TYPE::RPAREN)
-    throw std::runtime_error("Expected ')' in function call");
-
-  advance();
+  expect(TOKEN_TYPE::RPAREN, "Expect ) in go call");
   expect(TOKEN_TYPE::SEMICOLON, "after func call in go we need ;");
   return makeNode<GoStmt>(loc, func, std::move(args));
 }

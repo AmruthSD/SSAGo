@@ -21,8 +21,12 @@ Type *makePointerType(Type *base);
 bool areTypesEqual(Type *a, Type *b);
 
 bool isNumeric(Type *t);
-
+bool isVoidPointer(Type *t);
 bool isPointer(Type *t);
 
 extern Type *intType;
 extern Type *floatType;
+extern Type *voidType;
+extern Type *stringType;
+extern Type *waitGroupType;
+extern Type *voidPtrType;

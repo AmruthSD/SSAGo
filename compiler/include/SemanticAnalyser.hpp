@@ -7,24 +7,29 @@
 #include <stack>
 #include <unordered_map>
 
-struct SymbolTableEntry {
-  Type *dataType;
-  int block_number = 0;
-};
-
 struct FunctionSymbolTableEntry {
   Type *returnType;
   std::vector<Type *> argumentsTypes;
+  bool isVariadic = false;
+  bool isExternal = false;
 };
 
 class SemanticAnalyser {
 private:
   Parser parser;
-  int block_number = 0;
   int loop_number = 0;
-  std::unordered_map<std::string, SymbolTableEntry> symbolTable;
+  std::vector<std::unordered_map<std::string, Type *>> scopes;
   std::unordered_map<std::string, FunctionSymbolTableEntry> functionSymbolTable;
   Type *current_function_type = new Type{DATA_TYPE::DATATYPE_INT, nullptr};
+
+  void enterScope();
+  void exitScope();
+  Type *lookUpVariable(std::string varName);
+  void addVariableToScope(std::string varName, Type *type);
+  void semanticError(SourceLocation loc, std::string error);
+  void registerBuiltins();
+  void checkAssignable(std::unique_ptr<Expr> &rhs, Type *rhsType,
+                       Type *expected, SourceLocation loc);
 
 public:
   std::unique_ptr<Program> ast;

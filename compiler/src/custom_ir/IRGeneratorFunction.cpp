@@ -160,5 +160,5 @@ custom_ir::Value *custom_ir::IRGenerator::generateFunctionCall(CallExpr *expr) {
 custom_ir::Value *custom_ir::IRGenerator::generateSizeofExpr(SizeofExpr *expr) {
   Type *type = expr->dataType;
 
-  return builder.CreateConstantSizeof(expr->dataType, "sizeOfNode");
+  return builder.CreateConstantSizeof(expr->targetType, "sizeOfNode");
 }

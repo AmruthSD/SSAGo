@@ -69,9 +69,7 @@ std::unique_ptr<Expr> Parser::parseExpression(int precedence) {
   case TOKEN_TYPE::LPAREN: {
     advance();
     left = parseExpression(Precedence::LOWEST);
-    if (currentToken.type != TOKEN_TYPE::RPAREN)
-      throw std::runtime_error("Expected ')'");
-    advance();
+    expect(TOKEN_TYPE::RPAREN, "Expected )");
     break;
   }
 
@@ -97,8 +95,7 @@ std::unique_ptr<Expr> Parser::parseExpression(int precedence) {
   }
 
   default:
-    throw std::runtime_error("Unexpected token in expression " +
-                             currentToken.lexeme);
+    parseError("Unexpected token in expression");
   }
 
   while (true) {
@@ -126,12 +123,12 @@ std::unique_ptr<Expr> Parser::parseExpression(int precedence) {
       }
 
       if (currentToken.type != TOKEN_TYPE::RPAREN)
-        throw std::runtime_error("Expected ')' in function call");
+        parseError("Expected ') in function call");
 
       advance();
 
       SourceLocation callLoc = left->loc;
-      left = makeNode<CallExpr>(loc, std::move(left), std::move(args));
+      left = makeNode<CallExpr>(callLoc, std::move(left), std::move(args));
       continue;
     }
     int tokenPrecedence = getPrecedence(currentToken.type);

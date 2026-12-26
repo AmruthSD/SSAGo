@@ -135,7 +135,8 @@ public:
 
 class SizeofExpr : public Expr {
 public:
-  SizeofExpr(Type *);
+  Type *targetType;
+  SizeofExpr(Type *targetType);
   Type *analyse(SemanticAnalyser &analyser) override;
   custom_ir::Value *codegen(custom_ir::IRGenerator &irGen) override;
 };
