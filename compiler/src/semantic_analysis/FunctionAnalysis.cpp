@@ -22,6 +22,7 @@ void SemanticAnalyser::analyseFunctionStmt(FunctionStmt *func) {
   func->body->analyse(*this);
 
   exitScope();
+  current_function_type = nullptr;
 }
 
 void SemanticAnalyser::analyseBlock(BlockStmt *stmt) {
@@ -37,9 +38,11 @@ void SemanticAnalyser::analyseReturn(ReturnStmt *stmt) {
   if (current_function_type == nullptr)
     semanticError(stmt->loc, "Return cant be in the global scope");
 
-  if (current_function_type->base == DATA_TYPE::DATATYPE_VOID &&
-      stmt->expr != nullptr) {
-    semanticError(stmt->loc, "Void func non void return");
+  if (current_function_type->base == DATA_TYPE::DATATYPE_VOID) {
+    if (stmt->expr != nullptr) {
+      semanticError(stmt->loc, "Void func non void return");
+    }
+    return;
   }
   if (stmt->expr == nullptr) {
     semanticError(stmt->loc, "Non void function has void return");

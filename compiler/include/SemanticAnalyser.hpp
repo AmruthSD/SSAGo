@@ -20,8 +20,7 @@ private:
   int loop_number = 0;
   std::vector<std::unordered_map<std::string, Type *>> scopes;
   std::unordered_map<std::string, FunctionSymbolTableEntry> functionSymbolTable;
-  Type *current_function_type = new Type{DATA_TYPE::DATATYPE_INT, nullptr};
-
+  Type *current_function_type = nullptr;
   void enterScope();
   void exitScope();
   Type *lookUpVariable(std::string varName);
