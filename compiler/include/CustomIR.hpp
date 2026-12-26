@@ -1,7 +1,6 @@
 #pragma once
 
 #include <Type.hpp>
-#include <llvm/IR/Value.h>
 #include <map>
 #include <memory>
 #include <string>
@@ -59,134 +58,156 @@ enum class Opcode {
 
 class Function;
 class BasicBlockIR;
+class Instruction;
 
 class Value {
 public:
+  int id;
   Type *dataType;
-  std::string value;
-  Value(Type *dataType, std::string value) : dataType(dataType), value(value) {}
-  Value(Value *val) : dataType(val->dataType), value(val->value) {}
+  std::vector<Instruction *> users;
+  void replaceAllUsesWithValue(Value *val);
+  Value(Type *dataType, int id) : dataType(dataType), id(id) {}
+  Value(Value *val) : dataType(val->dataType), id(val->id) {}
   virtual ~Value() = default;
-  virtual llvm::Value *llvm_codegen(LLVMIRGenerator *gen);
-};
-
-extern int tempCounter;
-class TempValue : public Value {
-
-public:
-  TempValue(Type *dataType, const std::string &value)
-      : Value(dataType, value + std::to_string(tempCounter++)) {}
-
-  llvm::Value *llvm_codegen(LLVMIRGenerator *gen);
-};
-
-class VariableValue : public Value {
-
-public:
-  int variable_id;
-  int version = -1;
-  VariableValue(Type *dataType, const std::string &value, int variable_id)
-      : Value(dataType, value), variable_id(variable_id) {}
-
-  llvm::Value *llvm_codegen(LLVMIRGenerator *gen);
 };
 
 class Constant : public Value {
 public:
-  Constant(Type *dataType, const std::string &value) : Value(dataType, value) {}
-  llvm::Value *llvm_codegen(LLVMIRGenerator *gen);
+  std::string literal;
+  Type *sizeOfTarget = nullptr;
+  Constant(Type *dataType, std::string literal, Type *sizeOfTarget = nullptr)
+      : Value(-1, dataType), literal(literal), sizeOfTarget(sizeOfTarget) {}
+};
+
+class GlobalVariable : public Value {
+public:
+  Type *elementType = nullptr;
+  Constant *initializer = nullptr;
+
+  GlobalVariable(int id, Type *elementType, Constant *constant)
+      : Value(id, makePointerType(elementType)), elementType(elementType),
+        initializer(constant) {}
+};
+
+class Argument : public Value {
+public:
+  int argIndex = 0;
+  Argument(int id, Type *dataType, int argIndex)
+      : Value(id, dataType), argIndex(argIndex) {}
 };
 
 class Instruction : public Value {
 public:
   Opcode opcode;
+  BasicBlockIR *parent = nullptr;
+
+  bool isTerminator();
+  bool hasSideEffect();
 
   std::vector<Value *> operands;
+  void addOperand(Value *val);
+  void setOperand(int i, Value *val);
+  void clearOperands();
 
-  Instruction(Opcode op, std::vector<Value *> operands, Value *res)
-      : Value(res), opcode(op), operands(operands) {}
-  llvm::Value *llvm_codegen(LLVMIRGenerator *gen);
+  Instruction(int id, Opcode op, Type *type) : Value(type, id), opcode(op) {}
 };
 
-class PhiInstruction : public Instruction {
+class AllocaInst : public Instruction {
 public:
-  int variableId;
+  Type *allocatedType = nullptr;
 
-  PhiInstruction(int variableId, Value *res)
-      : Instruction(Opcode::Phi, {}, res), variableId(variableId) {}
-  llvm::Value *llvm_codegen(LLVMIRGenerator *gen);
+  AllocaInst(int id, Type *allocatedType)
+      : Instruction(id, Opcode::Alloca, makePointerType(allocatedType)),
+        allocatedType(allocatedType) {}
 };
 
-class BinaryInstruction : public Instruction {
+class PhiInst : public Instruction {
 public:
-  BinaryInstruction(Opcode op, Value *l, Value *r, Value *res)
-      : Instruction(op, {l, r, res}, res) {}
-  llvm::Value *llvm_codegen(LLVMIRGenerator *gen);
+  std::vector<BasicBlockIR *> incomingBlocks;
+
+  PhiInst(int id, Type *allocatedType)
+      : Instruction(id, Opcode::Phi, allocatedType) {}
+  void addIncoming(Value *val, BasicBlockIR *pred);
 };
 
-class Function : public Value {
+class BranchInst : public Instruction {
+public:
+  BasicBlockIR *thenBB = nullptr;
+  BasicBlockIR *elseBB = nullptr;
+
+  explicit BranchInst(BasicBlockIR *target)
+      : Instruction(-1, Opcode::CondBranch, voidType), thenBB(target) {}
+
+  BranchInst(Value *cond, BasicBlockIR *thenBB, BasicBlockIR *elseBB)
+      : Instruction(-1, Opcode::CondBranch, voidType), thenBB(thenBB),
+        elseBB(elseBB) {
+    addOperand(cond);
+  }
+};
+
+class CallInst : public Instruction {
+public:
+  Funciton *callee = nullptr;
+  std::string externalName;
+
+  CallInst(int id, Opcode op, Function *callee, Type *retType)
+      : Instruction(id, op, retType), callee(callee) {}
+
+  CallInst(int id, std::string externalName, Type *retType)
+      : Instruction(id, Opcode::CallExternal, retType),
+        externalName(externalName) {}
+};
+
+class Function {
 public:
   std::string name;
   Type *functionType;
 
-  std::vector<Value *> args;
+  std::vector<std::unique_ptr<Argument>> args;
 
-  std::vector<BasicBlockIR *> blocks;
+  std::vector<std::unique_ptr<BasicBlockIR>> blocks;
 
-  Function(std::string name, Type *functionType, std::vector<Value *> args)
-      : Value(functionType, name), name(name), args(args),
-        functionType(functionType) {}
-  llvm::Value *llvm_codegen(LLVMIRGenerator *gen);
+  Function(std::string name, Type *functionType)
+      : name(name), functionType(functionType) {}
+  Argument *addArg(int id, std::string argName, Type *type);
+  BasicBlockIR *createBlock(std::string blockName);
 };
 
-class BasicBlockIR : public Value {
+class BasicBlockIR {
 public:
   std::string name;
   Function *parent;
 
   std::vector<BasicBlockIR *> predecessor, successor;
 
-  std::vector<Instruction *> instructions;
+  std::vector<std::unique_ptr<Instruction>> instructions;
 
-  BasicBlockIR(std::string name, Function *func)
-      : Value(nullptr, name), parent(func), name(name) {
-    if (parent != nullptr)
-      parent->blocks.push_back(this);
-  }
+  BasicBlockIR(std::string name, Function *func) : parent(func), name(name) {}
 
   bool hasTerminator() {
-    if (!this->instructions.size() == 0) {
-      Opcode op = this->instructions.back()->opcode;
-      if (op == Opcode::Branch || op == Opcode::CondBranch ||
-          op == Opcode::Return)
-        return 1;
-    }
-    return 0;
+    return !instructions.empty() && instructions.back()->isTerminator();
   }
-  llvm::Value *llvm_codegen(LLVMIRGenerator *gen);
+
+  Instruction *addInstruction(std::unique_ptr<Instruction> inst);
+  Instruction *insertFront(std::unique_ptr<Instruction> inst);
+  void eraseInstruction(Instruction *inst);
 };
 
 class ModuleIR {
 public:
-  BasicBlockIR *globalDeclarations;
-  std::map<std::string, Function *> functions;
+  int nextValueid = 0;
+  std::vector<std::unique_ptr<GlobalVariable>> globalVariables;
+  std::map<std::string, Function *> functionMap;
+  std::vector<std::unique_ptr<Constant>> constants;
+  std::vector<std::unique_ptr<Function>> functions;
 
-  ModuleIR() { globalDeclarations = new BasicBlockIR("global_dec", nullptr); }
-  llvm::Value *llvm_codegen(LLVMIRGenerator *gen);
+  int allocateId() { return nextValueid++; }
+
+  Constant *createConstant(Type *type, std::string literal,
+                           Type *sizeOfTarget = nullptr);
+  GlobalVariable *createGlobal(Type *elemType, Constant *init);
+  Function *createFunction(std::string name, Type *retType);
+  Function *getFunction(std::string name);
 };
 
-class ConstantSizeof : public Value {
-public:
-  ConstantSizeof(Type *dataType, const std::string &value)
-      : Value(dataType, value) {}
-  llvm::Value *llvm_codegen(LLVMIRGenerator *gen);
-};
-
-extern std::map<int, VariableValue *> variableValues;
-
-struct ValueUse {
-  Instruction *definition;
-  std::vector<Instruction *> uses;
-};
-
-}; // namespace custom_ir
+} // namespace custom_ir

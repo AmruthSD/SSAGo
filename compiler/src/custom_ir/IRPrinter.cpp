@@ -4,86 +4,147 @@
 
 namespace custom_ir {
 
-void IRPrinter::print(ModuleIR *module, const std::string &filename) {
+void IRPrinter::printToFile(ModuleIR *module, const std::string &filename) {
 
   std::ofstream file(filename);
 
-  auto *oldBuf = std::cout.rdbuf();
-  std::cout.rdbuf(file.rdbuf());
-
-  printBasicBlock(module->globalDeclarations);
-
-  for (auto &[name, func] : module->functions) {
-    printFunction(func);
-    std::cout << "\n";
+  if (!file.is_open()) {
+    std::cerr << "Error: Could not open file " << filename << " for writing."
+              << std::endl;
+    return;
   }
-
-  std::cout.rdbuf(oldBuf);
+  print(module, file);
 }
 
-void IRPrinter::printFunction(Function *func) {
-  std::cout << "function " << func->name << "\n";
-  std::cout << "{\n";
+void IRPrinter::print(ModuleIR *module, std::ostream &outStream) {
+  for (auto &g : module->globalVariables) {
+    outStream << "global @" << g->id << "  = " << formatValue(g->initializer)
+              << "\n";
+  }
 
-  for (auto *block : func->blocks) {
-    printBasicBlock(block);
+  for (auto &func : module->functions) {
+    printFunction(func.get(), outStream);
+    outStream << "\n";
+  }
+}
+
+void IRPrinter::printFunction(Function *func, std::ostream &outStream) {
+  outStream << "function " << func->name << " (";
+  for (auto &arg : func->args) {
+    outStream << "  arg @" << arg->id << " : " << formatValue(arg.get())
+              << ", ";
+  }
+
+  outStream << ")\n";
+
+  for (auto &block : func->blocks) {
+    printBasicBlock(block.get(), outStream);
   }
 
   std::cout << "}\n";
 }
 
-void IRPrinter::printBasicBlock(BasicBlockIR *bb) {
-  std::cout << "  " << bb->name << ":\n";
+void IRPrinter::printBasicBlock(BasicBlockIR *bb, std::ostream &outStream) {
+
+  outStream << bb->name << ":\n";
 
   if (!bb->predecessor.empty()) {
-    std::cout << "    preds: ";
+    outStream << "    preds: ";
     for (auto *pred : bb->predecessor)
-      std::cout << pred->name << " ";
-    std::cout << "\n";
+      outStream << pred->name << " ";
+    outStream << "\n";
   }
 
   if (!bb->successor.empty()) {
-    std::cout << "    succs: ";
+    outStream << "    succs: ";
     for (auto *succ : bb->successor)
-      std::cout << succ->name << " ";
-    std::cout << "\n";
+      outStream << succ->name << " ";
+    outStream << "\n";
   }
 
-  for (auto *inst : bb->instructions) {
-    std::cout << "    ";
-    printInstruction(inst);
-    std::cout << "\n";
+  for (auto &inst : bb->instructions) {
+    outStream << "    ";
+    printInstruction(inst.get(), outStream);
+    outStream << "\n";
   }
 
-  std::cout << "\n";
+  outStream << "\n";
 }
 
-void IRPrinter::printInstruction(Instruction *inst) {
-  std::cout << opcodeToString(inst->opcode);
+void IRPrinter::printInstruction(Instruction *inst, std::ostream &outStream) {
 
-  if (!inst->operands.empty()) {
-    std::cout << " ";
+  bool producesValue = inst->id >= 0 && inst->dataType != nullptr &&
+                       inst->dataType->base != DATA_TYPE::DATATYPE_VOID;
 
-    for (size_t i = 0; i < inst->operands.size(); i++) {
-      printValue(inst->operands[i]);
-
-      if (i + 1 < inst->operands.size())
-        std::cout << ", ";
-    }
+  if (producesValue) {
+    outStream << formatValue(inst) << " = ";
   }
+
+  outStream << opcodeToString(inst->opcode);
+
+  if (inst->opcode == Opcode::Branch) {
+    auto *br = static_cast<BranchInst *>(inst);
+    outStream << " " << br->thenBB->name;
+    return;
+  }
+  if (inst->opcode == Opcode::CondBranch) {
+    auto *cbr = static_cast<BranchInst *>(inst);
+    outStream << " " << formatValue(cbr->operands[0]) << " "
+              << cbr->thenBB->name << " " << cbr->elseBB->name;
+    return;
+  }
+  if (inst->opcode == Opcode::Phi) {
+    auto *phi = static_cast<PhiInst *>(inst);
+    outStream << " ";
+    for (size_t i = 0; i < phi->incomingBlocks.size(); ++i) {
+      outStream << "[" << formatValue(phi->operands[i]) << ", "
+                << phi->incomingBlocks[i]->name << "]";
+      if (i != phi->incomingBlocks.size() - 1) {
+        outStream << ", ";
+      }
+    }
+    return;
+  }
+  if (inst->opcode == Opcode::Call || inst->opcode == Opcode::CallExternal ||
+      inst->opcode == Opcode::GoCall) {
+    auto *callInst = static_cast<CallInst *>(inst);
+    if (callInst->callee) {
+      outStream << " @" << callInst->callee->name;
+    } else {
+      outStream << " " << callInst->externalName;
+    }
+
+    for (auto *arg : callInst->operands) {
+      outStream << " " << formatValue(arg);
+    }
+    return;
+  }
+
+  for (auto *operand : inst->operands) {
+    outStream << " " << formatValue(operand);
+  }
+  return;
 }
 
-void IRPrinter::printValue(Value *val) {
-  VariableValue *varVal = dynamic_cast<VariableValue *>(val);
-  if (varVal == nullptr) {
-    std::cout << val->value + " ";
-  } else {
-    std::string suff;
-    if (varVal->version != -1) {
-      suff = std::to_string(varVal->version);
-    }
-    std::cout << val->value + suff + " ";
+std::string IRPrinter::formatValue(Value *val) {
+  if (val == nullptr) {
+    return "null";
   }
+
+  if (auto *inst = dynamic_cast<Instruction *>(val)) {
+    return "%" + std::to_string(inst->id);
+  } else if (auto *arg = dynamic_cast<Argument *>(val)) {
+    return "%" + std::to_string(arg->id);
+  } else if (auto *constant = dynamic_cast<Constant *>(val)) {
+    if (constant->sizeOfTarget != nullptr) {
+      return "sizeof";
+    }
+    return constant->literal;
+  } else if (auto *globalVar = dynamic_cast<GlobalVariable *>(val)) {
+    return "@" + globalVar->id;
+  }
+
+  return "unknown";
 }
 
 std::string IRPrinter::opcodeToString(Opcode op) {

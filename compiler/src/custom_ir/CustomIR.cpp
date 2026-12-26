@@ -2,47 +2,134 @@
 #include <LLVMIRGenerator.hpp>
 
 namespace custom_ir {
-llvm::Value *Value::llvm_codegen(LLVMIRGenerator *gen) {
-  throw std::runtime_error("no codegen for this " + this->value);
+
+void Value::replaceAllUsesWithValue(Value *newVal) {
+  auto usersCopy = users;
+  for (Instruction &user : usersCopy) {
+    for (int i = 0; i < user.operands.size(); i++) {
+      if (user.operands[i] == this) {
+        user.setOperand(i, newVal);
+      }
+    }
+  }
 }
 
-llvm::Value *ModuleIR::llvm_codegen(LLVMIRGenerator *gen) {
-  return gen->generateModule(this);
+void Instruction::addOperand(Value *val) {
+  operands.push_back(val);
+  val->users.push_back(this);
 }
 
-llvm::Value *Constant::llvm_codegen(LLVMIRGenerator *gen) {
-  return gen->generateLiteral(this);
+void Instruction::setOperand(int i, Value *val) {
+  Value *oldVal = operands[i];
+  if (oldVal == val) {
+    return;
+  }
+  operands[i] = val;
+  auto &oldUsers = oldVal->users;
+  oldUsers.erase(std::remove(oldUsers.begin(), oldUsers.end(), this),
+                 oldUsers.end());
+  val->users.push_back(this);
 }
 
-llvm::Value *Function::llvm_codegen(LLVMIRGenerator *gen) {
-  return gen->generateFunction(this);
+void Instruction::clearOperands() {
+  for (Value *val : operands) {
+    auto &users = val->users;
+    users.erase(std::remove(users.begin(), users.end(), this), users.end());
+  }
+  operands.clear();
 }
 
-llvm::Value *Instruction::llvm_codegen(LLVMIRGenerator *gen) {
-  return gen->generateInstruction(this);
+bool Instruction::isTerminator() {
+  return opcode == Opcode::Return || opcode == Opcode::CondBranch ||
+         opcode == Opcode::UncondBranch;
 }
 
-llvm::Value *BinaryInstruction::llvm_codegen(LLVMIRGenerator *gen) {
-  return gen->generateBinaryInstruction(this);
+bool Instruction::hasSideEffect() {
+  switch (opcode) {
+  case Opcode::Store:
+  case Opcode::Call:
+  case Opcode::CallExternal:
+  case Opcode::Return:
+  case Opcode::CondBranch:
+  case Opcode::GoCall:
+  case Opcode::Branch:
+    return true;
+  }
+  return false;
 }
 
-llvm::Value *TempValue::llvm_codegen(LLVMIRGenerator *gen) {
-  return gen->getTempValue(this);
+void PhiInst::addIncoming(Value *val, BasicBlockIR *bb) {
+  incomingBlocks.push_back(bb);
+  addOperand(val);
+  val->users.push_back(this);
 }
 
-llvm::Value *VariableValue::llvm_codegen(LLVMIRGenerator *gen) {
-  return gen->getVariableValue(this);
+Instruction *BasicBlockIR::addInstruction(std::unique_ptr<Instruction> inst) {
+  instructions.push_back(std::move(inst));
+  instructions.back()->parent = this;
+  return instructions.back().get();
 }
 
-llvm::Value *BasicBlockIR::llvm_codegen(LLVMIRGenerator *gen) {
-  return gen->generateBlock(this);
+Instruction *BasicBlockIR::insertFront(std::unique_ptr<Instruction> inst) {
+  instructions.insert(instructions.begin(), std::move(inst));
+  instructions.front()->parent = this;
+  return instructions.front().get();
 }
 
-llvm::Value *ConstantSizeof::llvm_codegen(LLVMIRGenerator *gen) {
-  return gen->generateSizeofExpr(this);
+void BasicBlockIR::eraseInstruction(Instruction *inst) {
+  inst->clearOperands();
+  instructions.erase(
+      std::remove_if(instructions.begin(), instructions.end(),
+                     [inst](const std::unique_ptr<Instruction> &i) {
+                       return i.get() == inst;
+                     }),
+      instructions.end());
 }
 
-llvm::Value *PhiInstruction::llvm_codegen(LLVMIRGenerator *gen) {
-  return gen->generatePhiInstruction(this);
+Argument *Function::addArg(int id, std::string argName, Type *type) {
+  auto arg = std::make_unique<Argument>(id, type, args.size());
+  Argument *argPtr = arg.get();
+  args.push_back(std::move(arg));
+  return argPtr;
 }
+
+BasicBlockIR *Function::createBlock(std::string blockName) {
+  auto block = std::make_unique<BasicBlockIR>(blockName, this);
+  BasicBlockIR *blockPtr = block.get();
+  blocks.push_back(std::move(block));
+  return blockPtr;
+}
+
+Constant *ModuleIR::createConstant(int id, Type *type, std::string value) {
+  auto constant = std::make_unique<Constant>(id, type, value);
+  Constant *constantPtr = constant.get();
+  constants.push_back(std::move(constant));
+  return constantPtr;
+}
+
+GlobalVariable *ModuleIR::createGlobalVariable(int id, Type *type,
+                                               std::string name) {
+  auto globalVar = std::make_unique<GlobalVariable>(id, type, name);
+  GlobalVariable *globalVarPtr = globalVar.get();
+  globalVariables.push_back(std::move(globalVar));
+  return globalVarPtr;
+}
+
+Function *ModuleIR::createFunction(std::string name, Type *functionType) {
+  auto func = std::make_unique<Function>(name, functionType);
+  Function *funcPtr = func.get();
+  functions.push_back(std::move(func));
+  functionMap[name] = funcPtr;
+  return funcPtr;
+}
+
+Function *ModuleIR::getFunction(std::string name) {
+  auto it = functionMap.find(name);
+  if (it != functionMap.end()) {
+    return it->second;
+  }
+  return nullptr;
+}
+
+// namespace custom_ir
 } // namespace custom_ir
