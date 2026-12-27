@@ -2,189 +2,140 @@
 #include <vector>
 
 namespace custom_ir {
-int tempCounter = 0;
-
-std::map<int, VariableValue *> variableValues = {};
-} // namespace custom_ir
-
-void custom_ir::IRBuilder::setInsertPoint(BasicBlockIR *block) {
-  insertPoint = block;
-}
-
-void custom_ir::IRBuilder::ClearInsertionPoint() { insertPoint = nullptr; }
-
-custom_ir::BasicBlockIR *custom_ir::IRBuilder::GetInsertBlock() {
-  return insertPoint;
-}
-
-custom_ir::Instruction *
-custom_ir::IRBuilder::insert(custom_ir::Instruction *inst) {
+void IRBuilder::setInsertPoint(BasicBlockIR *bb) { insertPoint = bb; }
+void IRBuilder::ClearInsertionPoint() { insertPoint = nullptr; }
+BasicBlockIR *IRBuilder::GetInsertBlock() { return insertPoint; }
+Instruction *IRBuilder::insert(std::unique_ptr<Instruction> inst) {
   if (!insertPoint) {
     throw std::runtime_error("No insertion point set");
   }
 
-  insertPoint->instructions.push_back(inst);
-
-  return inst;
+  return insertPoint->addInstruction(std::move(inst));
 }
 
-custom_ir::Value *custom_ir::IRBuilder::CreateCast(custom_ir::Value *val,
-                                                   custom_ir::Value *res) {
-  std::vector<custom_ir::Value *> operands{val, res};
-  custom_ir::Instruction *castInstruction = new Instruction(
-      res->dataType->base == DATA_TYPE::DATATYPE_FLOAT ? Opcode::Cast_FLOAT
+Instruction *IRBuilder::CreateBinary(Opcode op, Value *lhs, Value *rhs,
+                                     Type *resType) {
+  auto inst = std::make_unique<Instruction>(module->allocateId(), op, resType);
+  inst->addOperand(lhs);
+  inst->addOperand(rhs);
+  return insert(std::move(inst));
+}
+
+Instruction *IRBuilder::CreateCast(Value *val, Type *destType) {
+  auto inst = std::make_unique<Instruction>(
+      module->allocateId(),
+      val->dataType->base == DATA_TYPE::DATATYPE_FLOAT ? Opcode::Cast_FLOAT
                                                        : Opcode::Cast_INT,
-      operands, res);
-
-  insert(castInstruction);
-  return res;
+      destType);
+  inst->addOperand(val);
+  return insert(std::move(inst));
 }
 
-custom_ir::Value *custom_ir::IRBuilder::CreateBinary(custom_ir::Opcode op,
-                                                     custom_ir::Value *lhs,
-                                                     custom_ir::Value *rhs,
-                                                     custom_ir::Value *res) {
-
-  auto *inst = new BinaryInstruction(op, lhs, rhs, res);
-
-  insert(inst);
-  return res;
+Instruction *IRBuilder::CreateBitCast(Value *val, Type *destType) {
+  auto inst = std::make_unique<Instruction>(module->allocateId(),
+                                            Opcode::Bit_Cast, destType);
+  inst->addOperand(val);
+  return insert(std::move(inst));
 }
 
-custom_ir::Value *custom_ir::IRBuilder::CreateStore(custom_ir::Value *var,
-                                                    custom_ir::Value *value) {
+Instruction *IRBuilder::CreateLoad(Value *ptr) {
+  if (!ptr || ptr->dataType || !ptr->dataType->pointee) {
+    throw std::runtime_error("Invalid pointer type for load");
+  }
 
-  std::vector<custom_ir::Value *> operands{value, var};
-  custom_ir::Instruction *inst = new Instruction(Opcode::Store, operands, var);
-
-  insert(inst);
-  return var;
+  auto inst = std::make_unique<Instruction>(module->allocateId(), Opcode::Load,
+                                            ptr->dataType->pointee);
+  inst->addOperand(ptr);
+  return insert(std::move(inst));
 }
 
-custom_ir::Value *custom_ir::IRBuilder::CreateBitCast(custom_ir::Value *var,
-                                                      custom_ir::Value *ptr) {
-  std::vector<custom_ir::Value *> operands{var, ptr};
-  custom_ir::Instruction *inst =
-      new Instruction(Opcode::Bit_Cast, operands, var);
-
-  insert(inst);
-
-  return var;
+Instruction *IRBuilder::CreateStore(Value *val, Value *ptr) {
+  auto inst = std::make_unique<Instruction>(-1, Opcode::Store, voidType);
+  inst->addOperand(val);
+  inst->addOperand(ptr);
+  return insert(std::move(inst));
 }
 
-custom_ir::Value *custom_ir::IRBuilder::CreateLoad(Value *val, Value *res) {
-  std::vector<custom_ir::Value *> operands{val, res};
-  custom_ir::Instruction *inst = new Instruction(Opcode::Load, operands, res);
+AllocaInst *IRBuilder::CreateAlloca(Type *type) {
 
-  insert(inst);
-
-  return res;
+  auto inst =
+      std::make_unique<Instruction>(module->allocateId(), Opcode::Alloca, type);
+  return static_cast<AllocaInst *>(insert(std::move(inst)));
 }
 
-custom_ir::Value *custom_ir::IRBuilder::CreateConstant(Type *type,
-                                                       std::string value) {
-  custom_ir::Constant *constVal = new Constant(type, value);
-
-  return constVal;
+Instruction *IRBuilder::CreateReturn(Value *val) {
+  auto inst = std::make_unique<Instruction>(-1, Opcode::Return, voidType);
+  if (val) {
+    inst->addOperand(val);
+  }
+  return insert(std::move(inst));
 }
 
-custom_ir::Value *
-custom_ir::IRBuilder::CreateConstantSizeof(Type *type, std::string value) {
-  custom_ir::ConstantSizeof *constVal = new ConstantSizeof(type, value);
-
-  return constVal;
+BranchInst *IRBuilder::CreateBranch(BasicBlockIR *target) {
+  if (!insertPoint) {
+    throw std::runtime_error("No insertion point set for create branch");
+  }
+  insertPoint->successor.push_back(target);
+  target->predecessor.push_back(insertPoint);
+  auto inst = std::make_unique<BranchInst>(target);
+  return static_cast<BranchInst *>(insert(std::move(inst)));
 }
 
-custom_ir::Value *custom_ir::IRBuilder::CreateGlobalVariable(VariableValue *var,
-                                                             Value *val) {
-  std::vector<custom_ir::Value *> operands{val, var};
-  custom_ir::Instruction *inst =
-      new Instruction(Opcode::Global_Dec, operands, var);
-
-  return inst;
+BranchInst *IRBuilder::CreateCondBranch(Value *cond, BasicBlockIR *thenBB,
+                                        BasicBlockIR *elseBB) {
+  if (!insertPoint) {
+    throw std::runtime_error(
+        "No insertion point set for create conditional branch");
+  }
+  insertPoint->successor.push_back(thenBB);
+  insertPoint->successor.push_back(elseBB);
+  thenBB->predecessor.push_back(insertPoint);
+  elseBB->predecessor.push_back(insertPoint);
+  auto inst = std::make_unique<BranchInst>(cond, thenBB, elseBB);
+  return static_cast<BranchInst *>(insert(std::move(inst)));
 }
 
-custom_ir::Value *custom_ir::IRBuilder::CreateAlloca(VariableValue *val) {
-  std::vector<custom_ir::Value *> operands{val};
-  custom_ir::Instruction *inst = new Instruction(Opcode::Alloca, operands, val);
-
-  variableValues[val->variable_id] = val;
-  insert(inst);
-
-  return val;
+CallInst *IRBuilder::CreateCall(Function *callee, std::vector<Value *> args) {
+  int id = (callee->functionType->base == DATA_TYPE::DATATYPE_VOID)
+               ? -1
+               : module->allocateId();
+  auto inst = std::make_unique<CallInst>(id, Opcode::Call, callee,
+                                         callee->functionType);
+  for (auto *arg : args) {
+    inst->addOperand(arg);
+  }
+  return static_cast<CallInst *>(insert(std::move(inst)));
 }
 
-custom_ir::Value *custom_ir::IRBuilder::CreateRet(Value *val) {
-  std::vector<custom_ir::Value *> operands{val};
-  custom_ir::Instruction *inst = new Instruction(Opcode::Return, operands, val);
-
-  insert(inst);
-
-  return val;
+CallInst *IRBuilder::CreateCallExternal(std::string externalName,
+                                        std::vector<Value *> args,
+                                        Type *retType) {
+  int id =
+      (retType->base == DATA_TYPE::DATATYPE_VOID) ? -1 : module->allocateId();
+  auto inst = std::make_unique<CallInst>(id, externalName, retType);
+  for (auto *arg : args) {
+    inst->addOperand(arg);
+  }
+  return static_cast<CallInst *>(insert(std::move(inst)));
 }
 
-custom_ir::Value *custom_ir::IRBuilder::CreateCall(Function *func,
-                                                   std::string callName,
-                                                   std::vector<Value *> args) {
-  std::vector<custom_ir::Value *> operands{args};
-  operands.push_back(func);
-  custom_ir::Instruction *inst = new Instruction(Opcode::Call, operands, func);
-
-  return insert(inst);
+CallInst *IRBuilder::CreateGoCall(Function *callee, std::vector<Value *> args) {
+  auto inst = std::make_unique<CallInst>(-1, Opcode::GoCall, callee,
+                                         callee->functionType);
+  for (auto *arg : args) {
+    inst->addOperand(arg);
+  }
+  return static_cast<CallInst *>(insert(std::move(inst)));
 }
 
-custom_ir::Value *
-custom_ir::IRBuilder::CreateCallExternal(std::string name, Type *type,
-                                         std::string callName,
-                                         std::vector<Value *> args) {
-
-  std::vector<custom_ir::Value *> operands{args};
-  operands.push_back(new Value(type, name));
-  custom_ir::Instruction *inst =
-      new Instruction(Opcode::CallExternal, operands, new Value(type, name));
-
-  return insert(inst);
+Constant *IRBuilder::CreateConstant(Type *type, std::string literal) {
+  return module->createConstant(type, literal);
+}
+Constant *IRBuilder::CreateConstantSizeOf(Type *sizeOfTarget) {
+  return module->createConstant(intType, "", sizeOfTarget);
+}
+GlobalVariable *IRBuilder::CreateGlobal(Type *elemType, Constant *init) {
+  return module->createGlobal(elemType, init);
 }
 
-custom_ir::Value *custom_ir::IRBuilder::CreateCondBr(Value *condValue,
-                                                     BasicBlockIR *thenBB,
-                                                     BasicBlockIR *elseBB) {
-  std::vector<custom_ir::Value *> operands{condValue, thenBB, elseBB};
-  custom_ir::Instruction *inst = new Instruction(
-      Opcode::CondBranch, operands,
-      new Value(new Type{DATA_TYPE::DATATYPE_VOID, nullptr}, "condBranch"));
-
-  BasicBlockIR *currentBB = insertPoint;
-  currentBB->successor.push_back(thenBB);
-  currentBB->successor.push_back(elseBB);
-
-  thenBB->predecessor.push_back(currentBB);
-  elseBB->predecessor.push_back(currentBB);
-
-  return insert(inst);
-}
-
-custom_ir::Value *custom_ir::IRBuilder::CreateBr(BasicBlockIR *laterBB) {
-  std::vector<custom_ir::Value *> operands{laterBB};
-  custom_ir::Instruction *inst = new Instruction(
-      Opcode::Branch, operands,
-      new Value(new Type{DATA_TYPE::DATATYPE_VOID, nullptr}, "branch"));
-
-  BasicBlockIR *currentBB = insertPoint;
-  currentBB->successor.push_back(laterBB);
-
-  laterBB->predecessor.push_back(currentBB);
-
-  return insert(inst);
-}
-
-custom_ir::Value *
-custom_ir::IRBuilder::CreateGoCall(Function *func, std::string callName,
-                                   std::vector<Value *> args) {
-  std::vector<custom_ir::Value *> operands{args};
-  operands.push_back(func);
-  custom_ir::Instruction *inst =
-      new Instruction(Opcode::GoCall, operands, func);
-
-  return insert(inst);
-}
+} // namespace custom_ir

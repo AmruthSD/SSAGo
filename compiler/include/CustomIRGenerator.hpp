@@ -19,8 +19,6 @@ class IRGenerator {
 
   std::vector<BasicBlockIR *> breakTargets;
   std::vector<BasicBlockIR *> continueTargets;
-
-  int variable_id = 0;
   std::vector<std::unordered_map<std::string, custom_ir::Value *>> namedValues;
 
   const std::map<TOKEN_TYPE, Opcode> intOpcodeMap = {
@@ -68,13 +66,14 @@ class IRGenerator {
 
       {TOKEN_TYPE::AND, "fandtmp"},      {TOKEN_TYPE::OR, "fortmp"}};
 
+  Value *toBool(Value *val);
+
 public:
-  ModuleIR *module;
+  std::unique_ptr<ModuleIR> module;
   IRGenerator(SemanticAnalyser &semanticAnalyser, IRBuilder &irBuilder,
               IRPrinter &IRPrinter);
 
   Value *generateProgram(Program *);
-  Value *getVariablePointer(std::string &name);
   Value *generateExpressionStmt(ExpressionStmt *);
   Value *generateFunction(FunctionStmt *);
   Value *generateBlock(BlockStmt *);
@@ -95,4 +94,5 @@ public:
   Value *generateUnaryExprLValue(UnaryExpr *);
   Value *generateSizeofExpr(SizeofExpr *);
 };
+
 } // namespace custom_ir

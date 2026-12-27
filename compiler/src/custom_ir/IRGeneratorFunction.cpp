@@ -2,62 +2,51 @@
 
 #include <CommonExternalFunctions.hpp>
 
-custom_ir::Value *custom_ir::IRGenerator::generateFunction(FunctionStmt *func) {
+namespace custom_ir {
+
+Value *IRGenerator::generateFunction(FunctionStmt *func) {
 
   if (namedValues.size() != 1)
     throw std::runtime_error("Unable to have function as non global");
 
-  std::vector<Value *> paramTypes;
-  for (auto &[name, type] : func->arguments)
-    paramTypes.push_back(new Value(type, name));
-
   Type *functionType = func->dataType;
 
-  custom_ir::Function *function =
-      new Function("__user_" + func->identifier, functionType, paramTypes);
-  module->functions["__user_" + func->identifier] = function;
+  Function *function = module->getFunction("__user_" + func->identifier);
+  if (!function)
+    throw std::runtime_error("Function not found in module: " +
+                             func->identifier);
 
-  BasicBlockIR *entry = new BasicBlockIR("entry", function);
+  BasicBlockIR *entry = function->createBlock("entry");
 
   builder.setInsertPoint(entry);
-
   namedValues.emplace_back();
-  int idx = 0;
+
   for (auto &arg : function->args) {
-    VariableValue *varValue =
-        new VariableValue(new Type{DATA_TYPE::DATATYPE_POINTER, arg->dataType},
-                          arg->value, variable_id++);
-
-    custom_ir::Value *alloca = builder.CreateAlloca(varValue);
-
-    // builder.CreateStore(arg, alloca);
-    namedValues.back()[arg->value] = varValue;
-    function->args[idx] = varValue;
-    idx++;
+    Argument *argValue = arg.get();
+    AllocaInst *alloca = builder.CreateAlloca(argValue->dataType);
+    builder.CreateStore(argValue, alloca);
+    namedValues.back()[std::to_string(argValue->id)] = alloca;
   }
 
   func->body.get()->codegen(*this);
 
-  for (auto &block : function->blocks) {
+  for (auto &blockPtr : function->blocks) {
+    BasicBlockIR *block = blockPtr.get();
     if (!block->hasTerminator()) {
       builder.setInsertPoint(block);
-      if (function->dataType->base == DATA_TYPE::DATATYPE_VOID) {
-        builder.CreateRet(
-            new Value(new Type{DATA_TYPE::DATATYPE_VOID, nullptr}, ""));
+      Type *returnType = function->functionType;
+      if (returnType->base == DATA_TYPE::DATATYPE_VOID) {
+        builder.CreateReturn(nullptr);
+      } else if (isPointer(returnType) ||
+                 returnType->base == DATA_TYPE::DATATYPE_WAITGROUP) {
+        builder.CreateReturn(builder.CreateConstant(returnType, "null"));
+      } else if (returnType->base == DATA_TYPE::DATATYPE_INT) {
+        builder.CreateReturn(builder.CreateConstant(returnType, "0"));
+      } else if (returnType->base == DATA_TYPE::DATATYPE_FLOAT) {
+        builder.CreateReturn(builder.CreateConstant(returnType, "0.0"));
       } else {
-        Type *varType = function->dataType;
-        Value *initValue;
-        if (varType->pointee != nullptr) {
-          initValue = builder.CreateConstant(varType, "null");
-        } else if (varType->base == DATA_TYPE::DATATYPE_INT) {
-          initValue = builder.CreateConstant(varType, "0");
-        } else if (varType->base == DATA_TYPE::DATATYPE_FLOAT) {
-          initValue = builder.CreateConstant(varType, "0.0");
-        } else {
-          throw std::runtime_error("No default return or terminator in block" +
-                                   block->name);
-        }
-        builder.CreateRet(initValue);
+        throw std::runtime_error("Unsupported return type for function: " +
+                                 func->identifier);
       }
     }
   }
@@ -68,28 +57,31 @@ custom_ir::Value *custom_ir::IRGenerator::generateFunction(FunctionStmt *func) {
   return nullptr;
 }
 
-custom_ir::Value *custom_ir::IRGenerator::generateBlock(BlockStmt *block) {
+Value *IRGenerator::generateBlock(BlockStmt *block) {
   if (namedValues.size() == 1)
     throw std::runtime_error("Unable to have block as global");
   namedValues.emplace_back();
 
-  for (auto &stmt : block->body)
+  for (auto &stmt : block->body) {
+    if (builder.GetInsertBlock()->hasTerminator()) {
+      break;
+    }
     stmt->codegen(*this);
+  }
 
   namedValues.pop_back();
   return nullptr;
 }
 
-custom_ir::Value *custom_ir::IRGenerator::generateReturn(ReturnStmt *stmt) {
-  custom_ir::Function *function = builder.GetInsertBlock()->parent;
+Value *IRGenerator::generateReturn(ReturnStmt *stmt) {
+  Function *function = builder.GetInsertBlock()->parent;
   Type *returnType = function->functionType;
 
   if (returnType->base == DATA_TYPE::DATATYPE_VOID) {
     if (stmt->expr != nullptr) {
       throw std::runtime_error("Cannot return a value from void function\n");
     }
-    return builder.CreateRet(
-        new Value(new Type{DATA_TYPE::DATATYPE_VOID, nullptr}, ""));
+    return builder.CreateReturn(nullptr);
   }
 
   if (stmt->expr == nullptr) {
@@ -101,37 +93,35 @@ custom_ir::Value *custom_ir::IRGenerator::generateReturn(ReturnStmt *stmt) {
     return nullptr;
 
   if (!areTypesEqual(retValue->dataType, returnType)) {
-    if (returnType->base == DATA_TYPE::DATATYPE_FLOAT &&
-        retValue->dataType->base == DATA_TYPE::DATATYPE_INT) {
-      Value *newRes = new TempValue(returnType, "intToFloatReturn");
-      retValue = builder.CreateCast(retValue, newRes);
-    } else if (returnType->base == DATA_TYPE::DATATYPE_INT &&
-               retValue->dataType->base == DATA_TYPE::DATATYPE_FLOAT) {
+    if ((returnType->base == DATA_TYPE::DATATYPE_FLOAT &&
+         retValue->dataType->base == DATA_TYPE::DATATYPE_INT) ||
+        (returnType->base == DATA_TYPE::DATATYPE_INT &&
+         retValue->dataType->base == DATA_TYPE::DATATYPE_FLOAT) ||
+        (returnType->base == DATA_TYPE::DATATYPE_INT &&
+         retValue->dataType->base == DATA_TYPE::DATATYPE_BOOL)) {
 
-      Value *newRes = new TempValue(returnType, "floatToIntReturn");
-      builder.CreateCast(retValue, newRes);
+      retValue = builder.CreateCast(retValue, returnType);
+    } else if (isPointer(retValue->dataType) && isPointer(returnType)) {
+      retValue = builder.CreateBitCast(retValue, returnType);
     } else {
       throw std::runtime_error("Return type mismatch\n");
     }
   }
-  return builder.CreateRet(retValue);
+  return builder.CreateReturn(retValue);
 }
 
-custom_ir::Value *custom_ir::IRGenerator::generateFunctionCall(CallExpr *expr) {
-
-  //   generateYieldCall();
+Value *IRGenerator::generateFunctionCall(CallExpr *expr) {
 
   auto *var = dynamic_cast<VariableExpr *>(expr->callee.get());
   if (!var)
     throw std::runtime_error("Invalid function call target in codegen");
 
   std::string functionName = var->name;
-
-  std::vector<custom_ir::Value *> args;
+  std::vector<Value *> args;
   args.reserve(expr->arguments.size());
 
   for (auto &arg : expr->arguments) {
-    custom_ir::Value *argVal = arg->codegen(*this);
+    Value *argVal = arg->codegen(*this);
     if (!argVal)
       throw std::runtime_error("Failed to generate argument in call to " +
                                functionName);
@@ -141,24 +131,18 @@ custom_ir::Value *custom_ir::IRGenerator::generateFunctionCall(CallExpr *expr) {
   if (external_functions.find(functionName) == external_functions.end())
     functionName = "__user_" + functionName;
   else {
-    return builder.CreateCallExternal(
-        functionName, new Type{DATA_TYPE::DATATYPE_VOID, nullptr},
-        functionName + "_call", args);
+    return builder.CreateCallExternal(functionName, args, expr->dataType);
   }
 
-  custom_ir::Function *function = module->functions[functionName];
+  Function *function = module->getFunction(functionName);
   if (!function)
     throw std::runtime_error("LLVM function not found: " + functionName);
 
-  Type *ft = function->functionType;
-  std::string callName =
-      ft->base == DATA_TYPE::DATATYPE_VOID ? "" : functionName + "_call";
-
-  return builder.CreateCall(function, callName, args);
+  return builder.CreateCall(function, args);
 }
 
-custom_ir::Value *custom_ir::IRGenerator::generateSizeofExpr(SizeofExpr *expr) {
-  Type *type = expr->dataType;
-
-  return builder.CreateConstantSizeof(expr->targetType, "sizeOfNode");
+Value *IRGenerator::generateSizeofExpr(SizeofExpr *expr) {
+  return builder.CreateConstantSizeOf(expr->targetType);
 }
+
+} // namespace custom_ir

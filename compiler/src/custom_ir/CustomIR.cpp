@@ -1,20 +1,23 @@
 #include <CustomIR.hpp>
-#include <LLVMIRGenerator.hpp>
+#include <algorithm>
 
 namespace custom_ir {
 
 void Value::replaceAllUsesWithValue(Value *newVal) {
   auto usersCopy = users;
-  for (Instruction &user : usersCopy) {
-    for (int i = 0; i < user.operands.size(); i++) {
-      if (user.operands[i] == this) {
-        user.setOperand(i, newVal);
+  for (Instruction *user : usersCopy) {
+    for (int i = 0; i < user->operands.size(); i++) {
+      if (user->operands[i] == this) {
+        user->setOperand(i, newVal);
       }
     }
   }
 }
 
 void Instruction::addOperand(Value *val) {
+  if (val == nullptr) {
+    return;
+  }
   operands.push_back(val);
   val->users.push_back(this);
 }
@@ -24,10 +27,20 @@ void Instruction::setOperand(int i, Value *val) {
   if (oldVal == val) {
     return;
   }
+  if (val == nullptr) {
+    operands[i] = val;
+    auto &oldUsers = oldVal->users;
+    oldUsers.erase(std::find(oldUsers.begin(), oldUsers.end(), this));
+    return;
+  }
+  if (oldVal == nullptr) {
+    operands[i] = val;
+    val->users.push_back(this);
+    return;
+  }
   operands[i] = val;
   auto &oldUsers = oldVal->users;
-  oldUsers.erase(std::remove(oldUsers.begin(), oldUsers.end(), this),
-                 oldUsers.end());
+  oldUsers.erase(std::find(oldUsers.begin(), oldUsers.end(), this));
   val->users.push_back(this);
 }
 
@@ -41,7 +54,7 @@ void Instruction::clearOperands() {
 
 bool Instruction::isTerminator() {
   return opcode == Opcode::Return || opcode == Opcode::CondBranch ||
-         opcode == Opcode::UncondBranch;
+         opcode == Opcode::Branch;
 }
 
 bool Instruction::hasSideEffect() {
@@ -61,7 +74,6 @@ bool Instruction::hasSideEffect() {
 void PhiInst::addIncoming(Value *val, BasicBlockIR *bb) {
   incomingBlocks.push_back(bb);
   addOperand(val);
-  val->users.push_back(this);
 }
 
 Instruction *BasicBlockIR::addInstruction(std::unique_ptr<Instruction> inst) {
@@ -100,16 +112,17 @@ BasicBlockIR *Function::createBlock(std::string blockName) {
   return blockPtr;
 }
 
-Constant *ModuleIR::createConstant(int id, Type *type, std::string value) {
-  auto constant = std::make_unique<Constant>(id, type, value);
+Constant *ModuleIR::createConstant(Type *type, std::string value,
+                                   Type *sizeofTarget) {
+  auto constant = std::make_unique<Constant>(type, value, sizeofTarget);
   Constant *constantPtr = constant.get();
   constants.push_back(std::move(constant));
   return constantPtr;
 }
 
-GlobalVariable *ModuleIR::createGlobalVariable(int id, Type *type,
-                                               std::string name) {
-  auto globalVar = std::make_unique<GlobalVariable>(id, type, name);
+GlobalVariable *ModuleIR::createGlobal(Type *type, Constant *initializer) {
+  auto globalVar =
+      std::make_unique<GlobalVariable>(allocateId(), type, initializer);
   GlobalVariable *globalVarPtr = globalVar.get();
   globalVariables.push_back(std::move(globalVar));
   return globalVarPtr;

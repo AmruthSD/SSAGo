@@ -1,122 +1,79 @@
 #include <CustomIRGenerator.hpp>
 
-custom_ir::Value *custom_ir::IRGenerator::generateIfElse(IfStmt *stmt) {
-  custom_ir::Value *condValue = stmt->condition->codegen(*this);
+namespace custom_ir {
 
-  if (!condValue)
-    throw std::runtime_error("Invalid condition in if");
+Value *IRGenerator::generateIfElse(IfStmt *stmt) {
+  Value *condValue = stmt->condition->codegen(*this);
+  Function *function = builder.GetInsertBlock()->parent;
 
-  if (isNumeric(condValue->dataType)) {
-    Value *newRes =
-        new TempValue(new Type{DATA_TYPE::DATATYPE_INT, nullptr}, "ifcond");
-    condValue = builder.CreateBinary(
-        Opcode::ICmpNE, condValue,
-        builder.CreateConstant(new Type{DATA_TYPE::DATATYPE_INT, nullptr}, "0"),
-        newRes);
-  } else if (condValue->dataType->base == DATA_TYPE::DATATYPE_FLOAT) {
-    Value *newRes =
-        new TempValue(new Type{DATA_TYPE::DATATYPE_FLOAT, nullptr}, "ifcond");
-    condValue = builder.CreateBinary(
-        Opcode::FCmpNE, condValue,
-        builder.CreateConstant(new Type{DATA_TYPE::DATATYPE_FLOAT, nullptr},
-                               "0.0"),
-        newRes);
-  } else {
-    throw std::runtime_error("Unsupported condition type in if " +
-                             std::to_string((int)condValue->dataType->base));
-  }
-
-  custom_ir::Function *function = builder.GetInsertBlock()->parent;
-
-  custom_ir::BasicBlockIR *thenBB = new BasicBlockIR("then", function);
-  custom_ir::BasicBlockIR *elseBB = new BasicBlockIR("else", function);
-  custom_ir::BasicBlockIR *mergeBB = new BasicBlockIR("ifcont", function);
-  builder.CreateCondBr(condValue, thenBB, elseBB);
+  BasicBlockIR *thenBB = function->createBlock("then");
+  BasicBlockIR *elseBB = function->createBlock("else");
+  BasicBlockIR *mergeBB = function->createBlock("ifcont");
+  builder.CreateCondBranch(condValue, thenBB, elseBB);
 
   builder.setInsertPoint(thenBB);
   stmt->thenBranch->codegen(*this);
   if (!builder.GetInsertBlock()->hasTerminator())
-    builder.CreateBr(mergeBB);
+    builder.CreateBranch(mergeBB);
 
   builder.setInsertPoint(elseBB);
 
   if (stmt->elseBranch)
     stmt->elseBranch->codegen(*this);
   if (!builder.GetInsertBlock()->hasTerminator())
-    builder.CreateBr(mergeBB);
+    builder.CreateBranch(mergeBB);
 
   builder.setInsertPoint(mergeBB);
-
   return nullptr;
 }
 
-custom_ir::Value *custom_ir::IRGenerator::generateWhile(WhileStmt *stmt) {
-  custom_ir::Function *function = builder.GetInsertBlock()->parent;
+Value *IRGenerator::generateWhile(WhileStmt *stmt) {
+  Function *function = builder.GetInsertBlock()->parent;
 
-  BasicBlockIR *condBB = new BasicBlockIR("while.cond", function);
-  BasicBlockIR *bodyBB = new BasicBlockIR("while.body", function);
-  BasicBlockIR *afterBB = new BasicBlockIR("while.after", function);
+  BasicBlockIR *condBB = function->createBlock("while.cond");
+  BasicBlockIR *bodyBB = function->createBlock("while.body");
+  BasicBlockIR *afterBB = function->createBlock("while.after");
 
-  builder.CreateBr(condBB);
+  builder.CreateBranch(condBB);
   builder.setInsertPoint(condBB);
-  custom_ir::Value *condValue = stmt->condition->codegen(*this);
-
-  if (!condValue)
-    throw std::runtime_error("Invalid condition in if");
-
-  if (isNumeric(condValue->dataType)) {
-    Value *newRes =
-        new TempValue(new Type{DATA_TYPE::DATATYPE_INT, nullptr}, "ifcond");
-    condValue = builder.CreateBinary(
-        Opcode::ICmpNE, condValue,
-        builder.CreateConstant(new Type{DATA_TYPE::DATATYPE_INT, nullptr}, "0"),
-        newRes);
-  } else if (condValue->dataType->base == DATA_TYPE::DATATYPE_FLOAT) {
-    Value *newRes =
-        new TempValue(new Type{DATA_TYPE::DATATYPE_FLOAT, nullptr}, "ifcond");
-    condValue = builder.CreateBinary(
-        Opcode::FCmpNE, condValue,
-        builder.CreateConstant(new Type{DATA_TYPE::DATATYPE_FLOAT, nullptr},
-                               "0.0"),
-        newRes);
-  } else {
-    throw std::runtime_error("Unsupported condition type in if");
-  }
-
-  builder.CreateCondBr(condValue, bodyBB, afterBB);
+  Value *condValue = toBool(stmt->condition->codegen(*this));
+  builder.CreateCondBranch(condValue, bodyBB, afterBB);
 
   builder.setInsertPoint(bodyBB);
   breakTargets.push_back(afterBB);
   continueTargets.push_back(condBB);
-  //   generateYieldCall();
+
   stmt->thenBranch->codegen(*this);
-  builder.CreateBr(condBB);
+  builder.CreateBranch(condBB);
 
   breakTargets.pop_back();
   continueTargets.pop_back();
 
   if (!builder.GetInsertBlock()->hasTerminator())
-    builder.CreateBr(afterBB);
+    builder.CreateBranch(afterBB);
 
   builder.setInsertPoint(afterBB);
 
   return nullptr;
 }
 
-custom_ir::Value *custom_ir::IRGenerator::generateBreak(BreakStmt *stmt) {
-  builder.CreateBr(breakTargets.back());
-  custom_ir::BasicBlockIR *unreachable =
-      new BasicBlockIR("after.break", builder.GetInsertBlock()->parent);
+Value *IRGenerator::generateBreak(BreakStmt *stmt) {
+
+  Function *function = builder.GetInsertBlock()->parent;
+  builder.CreateBranch(breakTargets.back());
+  BasicBlockIR *unreachable = function->createBlock("after.break");
 
   builder.setInsertPoint(unreachable);
   return nullptr;
 }
 
-custom_ir::Value *custom_ir::IRGenerator::generateContinue(ContinueStmt *stmt) {
-  builder.CreateBr(continueTargets.back());
-  custom_ir::BasicBlockIR *unreachable =
-      new BasicBlockIR("after.continue", builder.GetInsertBlock()->parent);
+Value *IRGenerator::generateContinue(ContinueStmt *stmt) {
+  Function *function = builder.GetInsertBlock()->parent;
+  builder.CreateBranch(continueTargets.back());
+  BasicBlockIR *unreachable = function->createBlock("after.continue");
 
   builder.setInsertPoint(unreachable);
   return nullptr;
 }
+
+} // namespace custom_ir

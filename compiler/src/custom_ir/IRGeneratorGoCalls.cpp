@@ -2,14 +2,16 @@
 
 custom_ir::Value *custom_ir::IRGenerator::generateGoFunc(GoStmt *stmt) {
   std::string funcName = stmt->callee;
-  if (external_functions.find(funcName) == external_functions.end())
-    funcName = "__user_" + funcName;
-  else
-    return nullptr;
 
-  Function *func = module->functions[funcName];
+  if (external_functions.find(funcName) != external_functions.end()) {
+    throw std::runtime_error("Cannot call external function in go statement: " +
+                             funcName);
+  }
+
+  Function *func = module->getFunction("__user_" + funcName);
   if (!func)
-    return nullptr;
+    throw std::runtime_error("Function not found in module: " + funcName);
+
   std::vector<custom_ir::Value *> args;
   args.reserve(stmt->arguments.size());
 
@@ -21,9 +23,5 @@ custom_ir::Value *custom_ir::IRGenerator::generateGoFunc(GoStmt *stmt) {
     args.push_back(argVal);
   }
 
-  Type *ft = func->functionType;
-  std::string callName =
-      ft->base == DATA_TYPE::DATATYPE_VOID ? "" : funcName + "_call";
-
-  return builder.CreateGoCall(func, callName, args);
+  return builder.CreateGoCall(func, args);
 }

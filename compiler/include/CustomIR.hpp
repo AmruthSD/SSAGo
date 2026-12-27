@@ -66,7 +66,7 @@ public:
   Type *dataType;
   std::vector<Instruction *> users;
   void replaceAllUsesWithValue(Value *val);
-  Value(Type *dataType, int id) : dataType(dataType), id(id) {}
+  Value(int id, Type *dataType) : dataType(dataType), id(id) {}
   Value(Value *val) : dataType(val->dataType), id(val->id) {}
   virtual ~Value() = default;
 };
@@ -109,7 +109,7 @@ public:
   void setOperand(int i, Value *val);
   void clearOperands();
 
-  Instruction(int id, Opcode op, Type *type) : Value(type, id), opcode(op) {}
+  Instruction(int id, Opcode op, Type *type) : Value(id, type), opcode(op) {}
 };
 
 class AllocaInst : public Instruction {
@@ -147,7 +147,7 @@ public:
 
 class CallInst : public Instruction {
 public:
-  Funciton *callee = nullptr;
+  Function *callee = nullptr;
   std::string externalName;
 
   CallInst(int id, Opcode op, Function *callee, Type *retType)
