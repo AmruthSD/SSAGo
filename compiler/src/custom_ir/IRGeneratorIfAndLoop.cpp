@@ -3,7 +3,7 @@
 namespace custom_ir {
 
 Value *IRGenerator::generateIfElse(IfStmt *stmt) {
-  Value *condValue = stmt->condition->codegen(*this);
+  Value *condValue = toBool(stmt->condition->codegen(*this));
   Function *function = builder.GetInsertBlock()->parent;
 
   BasicBlockIR *thenBB = function->createBlock("then");
@@ -44,13 +44,12 @@ Value *IRGenerator::generateWhile(WhileStmt *stmt) {
   continueTargets.push_back(condBB);
 
   stmt->thenBranch->codegen(*this);
-  builder.CreateBranch(condBB);
 
   breakTargets.pop_back();
   continueTargets.pop_back();
 
   if (!builder.GetInsertBlock()->hasTerminator())
-    builder.CreateBranch(afterBB);
+    builder.CreateBranch(condBB);
 
   builder.setInsertPoint(afterBB);
 

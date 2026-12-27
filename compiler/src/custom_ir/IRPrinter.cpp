@@ -31,17 +31,16 @@ void IRPrinter::print(ModuleIR *module, std::ostream &outStream) {
 void IRPrinter::printFunction(Function *func, std::ostream &outStream) {
   outStream << "function " << func->name << " (";
   for (auto &arg : func->args) {
-    outStream << "  arg @" << arg->id << " : " << formatValue(arg.get())
-              << ", ";
+    outStream << "  arg @ : " << formatValue(arg.get()) << ", ";
   }
 
-  outStream << ")\n";
+  outStream << "){\n";
 
   for (auto &block : func->blocks) {
     printBasicBlock(block.get(), outStream);
   }
 
-  std::cout << "}\n";
+  outStream << "}\n";
 }
 
 void IRPrinter::printBasicBlock(BasicBlockIR *bb, std::ostream &outStream) {
@@ -141,7 +140,7 @@ std::string IRPrinter::formatValue(Value *val) {
     }
     return constant->literal;
   } else if (auto *globalVar = dynamic_cast<GlobalVariable *>(val)) {
-    return "@" + globalVar->id;
+    return "@" + std::to_string(globalVar->id);
   }
 
   return "unknown";

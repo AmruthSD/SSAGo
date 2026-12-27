@@ -34,6 +34,7 @@ int main(int argc, char **argv) {
   custom_ir::IRPrinter printer;
   custom_ir::IRBuilder builder;
   custom_ir::IRGenerator customIRGenerator(semanticAnalyser, builder, printer);
+  printer.printToFile(customIRGenerator.module.get(), argv[2]);
   // custom_ir::DominatorAnalysis dominatorAnalysis(customIRGenerator.module);
   // custom_ir::SSAGenerator ssaGenerator(customIRGenerator.module,
   //                                      dominatorAnalysis, printer);

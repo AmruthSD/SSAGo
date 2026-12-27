@@ -74,7 +74,7 @@ Value *IRGenerator::generateLiteral(LiteralExpr *expr) {
   case DATA_TYPE::DATATYPE_INT:
   case DATA_TYPE::DATATYPE_FLOAT:
   case DATA_TYPE::DATATYPE_STRING:
-    return new Constant(type, expr->value);
+    return builder.CreateConstant(type, expr->value);
   }
 
   throw std::runtime_error("Unknown literal type");

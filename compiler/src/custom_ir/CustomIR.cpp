@@ -27,25 +27,23 @@ void Instruction::setOperand(int i, Value *val) {
   if (oldVal == val) {
     return;
   }
-  if (val == nullptr) {
-    operands[i] = val;
+  if (oldVal != nullptr) {
     auto &oldUsers = oldVal->users;
-    oldUsers.erase(std::find(oldUsers.begin(), oldUsers.end(), this));
-    return;
-  }
-  if (oldVal == nullptr) {
-    operands[i] = val;
-    val->users.push_back(this);
-    return;
+    auto it = std::find(oldUsers.begin(), oldUsers.end(), this);
+    if (it != oldUsers.end()) {
+      oldUsers.erase(it);
+    }
   }
   operands[i] = val;
-  auto &oldUsers = oldVal->users;
-  oldUsers.erase(std::find(oldUsers.begin(), oldUsers.end(), this));
-  val->users.push_back(this);
+  if (val != nullptr) {
+    val->users.push_back(this);
+  }
 }
 
 void Instruction::clearOperands() {
   for (Value *val : operands) {
+    if (!val)
+      continue;
     auto &users = val->users;
     users.erase(std::remove(users.begin(), users.end(), this), users.end());
   }

@@ -21,11 +21,13 @@ Value *IRGenerator::generateFunction(FunctionStmt *func) {
   builder.setInsertPoint(entry);
   namedValues.emplace_back();
 
+  int idx = 0;
   for (auto &arg : function->args) {
     Argument *argValue = arg.get();
     AllocaInst *alloca = builder.CreateAlloca(argValue->dataType);
     builder.CreateStore(argValue, alloca);
-    namedValues.back()[std::to_string(argValue->id)] = alloca;
+    namedValues.back()[func->arguments[idx].first] = alloca;
+    idx++;
   }
 
   func->body.get()->codegen(*this);

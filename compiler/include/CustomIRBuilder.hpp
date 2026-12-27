@@ -5,8 +5,8 @@
 
 namespace custom_ir {
 class IRBuilder {
-  ModuleIR *module;
-  BasicBlockIR *insertPoint;
+  ModuleIR *module = nullptr;
+  BasicBlockIR *insertPoint = nullptr;
 
   Instruction *insert(std::unique_ptr<Instruction> inst);
 

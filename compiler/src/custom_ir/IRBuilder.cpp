@@ -24,8 +24,8 @@ Instruction *IRBuilder::CreateBinary(Opcode op, Value *lhs, Value *rhs,
 Instruction *IRBuilder::CreateCast(Value *val, Type *destType) {
   auto inst = std::make_unique<Instruction>(
       module->allocateId(),
-      val->dataType->base == DATA_TYPE::DATATYPE_FLOAT ? Opcode::Cast_FLOAT
-                                                       : Opcode::Cast_INT,
+      destType->base == DATA_TYPE::DATATYPE_FLOAT ? Opcode::Cast_FLOAT
+                                                  : Opcode::Cast_INT,
       destType);
   inst->addOperand(val);
   return insert(std::move(inst));
@@ -39,7 +39,7 @@ Instruction *IRBuilder::CreateBitCast(Value *val, Type *destType) {
 }
 
 Instruction *IRBuilder::CreateLoad(Value *ptr) {
-  if (!ptr || ptr->dataType || !ptr->dataType->pointee) {
+  if (!ptr || !ptr->dataType || !ptr->dataType->pointee) {
     throw std::runtime_error("Invalid pointer type for load");
   }
 
@@ -58,8 +58,7 @@ Instruction *IRBuilder::CreateStore(Value *val, Value *ptr) {
 
 AllocaInst *IRBuilder::CreateAlloca(Type *type) {
 
-  auto inst =
-      std::make_unique<Instruction>(module->allocateId(), Opcode::Alloca, type);
+  auto inst = std::make_unique<AllocaInst>(module->allocateId(), type);
   return static_cast<AllocaInst *>(insert(std::move(inst)));
 }
 

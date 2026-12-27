@@ -136,7 +136,7 @@ public:
   BasicBlockIR *elseBB = nullptr;
 
   explicit BranchInst(BasicBlockIR *target)
-      : Instruction(-1, Opcode::CondBranch, voidType), thenBB(target) {}
+      : Instruction(-1, Opcode::Branch, voidType), thenBB(target) {}
 
   BranchInst(Value *cond, BasicBlockIR *thenBB, BasicBlockIR *elseBB)
       : Instruction(-1, Opcode::CondBranch, voidType), thenBB(thenBB),
